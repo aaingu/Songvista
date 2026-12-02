@@ -19,6 +19,14 @@
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
   const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
   const cleanText = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+  const spotifyCallbackResult = (() => {
+    const url = new URL(location.href);
+    if (url.pathname !== '/auth/spotify/callback') return null;
+    const result = { code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error') };
+    url.search = '';
+    history.replaceState(null, '', `${url.pathname}${url.hash}`);
+    return result;
+  })();
 
   let toastTimer;
   let deferredInstall;
@@ -340,20 +348,15 @@
   }
 
   async function handleSpotifyCallback() {
-    const url = new URL(location.href);
-    if (url.pathname !== '/auth/spotify/callback') return;
-    const code = url.searchParams.get('code');
-    const callbackError = url.searchParams.get('error');
+    if (!spotifyCallbackResult) return;
+    const { code, state: stateParam, error: callbackError } = spotifyCallbackResult;
     if (!code && !callbackError) return;
-    const stateParam = url.searchParams.get('state');
     const pendingEncrypted = sessionStorage.getItem(OAUTH_PENDING_KEY);
     const legacyState = sessionStorage.getItem('songvista.spotify-oauth-state');
     const legacyVerifier = sessionStorage.getItem('songvista.spotify-pkce-verifier');
     sessionStorage.removeItem(OAUTH_PENDING_KEY);
     sessionStorage.removeItem('songvista.spotify-oauth-state');
     sessionStorage.removeItem('songvista.spotify-pkce-verifier');
-    url.search = '';
-    history.replaceState(null, '', `${url.pathname}${url.hash}`);
     if (callbackError) { showToast('Spotify sign-in was cancelled.'); return; }
     let expectedState = legacyState;
     let verifier = legacyVerifier;
