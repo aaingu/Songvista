@@ -357,7 +357,7 @@
     sessionStorage.removeItem(OAUTH_PENDING_KEY);
     sessionStorage.removeItem('songvista.spotify-oauth-state');
     sessionStorage.removeItem('songvista.spotify-pkce-verifier');
-    if (callbackError) { showToast('Spotify sign-in was cancelled.'); return; }
+    if (callbackError) { setConnectionMessage('Spotify sign-in was cancelled'); showToast(`Spotify sign-in was cancelled (${callbackError}).`, 15_000); return; }
     let expectedState = legacyState;
     let verifier = legacyVerifier;
     if (pendingEncrypted) {
@@ -367,7 +367,11 @@
         verifier = pending.verifier;
       } catch { /* Fail closed below if the encrypted login state cannot be read. */ }
     }
-    if (!code || !stateParam || stateParam !== expectedState || !verifier) { showToast('Spotify sign-in could not be verified. Please connect again.'); return; }
+    if (!code || !stateParam || stateParam !== expectedState || !verifier) {
+      setConnectionMessage('Spotify sign-in could not be verified');
+      showToast('Spotify sign-in could not be verified. Please allow site storage and try again in the same browser tab.', 15_000);
+      return;
+    }
     try {
       const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: state.config.spotifyRedirectUri, client_id: state.config.spotifyClientId, code_verifier: verifier });
       const response = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
@@ -377,7 +381,10 @@
       await saveSession();
       await loadSpotifyIdentityAndPlaylists();
       showToast('Spotify connected. Paste a playlist link to continue.');
-    } catch (error) { showToast(error.message || 'Spotify sign-in failed.'); }
+    } catch (error) {
+      setConnectionMessage('Spotify sign-in failed');
+      showToast(error.message || 'Spotify sign-in failed. Try again and note this message.', 15_000);
+    }
   }
 
   function tokenFromResponse(response, previous = null) {
