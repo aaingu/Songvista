@@ -1,4 +1,4 @@
-const CACHE_NAME = 'songvista-static-v9';
+const CACHE_NAME = 'songvista-static-v10';
 const APP_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './privacy.html'];
 const UPDATE_FIRST = new Set(['/', '/index.html', '/styles.css', '/app.js']);
 self.addEventListener('install', (event) => {
