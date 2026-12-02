@@ -439,6 +439,9 @@
       const oauthState = base64Url(crypto.getRandomValues(new Uint8Array(24)));
       const pending = await encryptPayload({ oauthState, verifier });
       sessionStorage.setItem(OAUTH_PENDING_KEY, JSON.stringify(pending));
+      // Keep a tab-scoped fallback for browsers that cannot reopen the IndexedDB CryptoKey after OAuth navigation.
+      sessionStorage.setItem('songvista.spotify-oauth-state', oauthState);
+      sessionStorage.setItem('songvista.spotify-pkce-verifier', verifier);
       const authorize = new URL('https://accounts.spotify.com/authorize');
       authorize.search = new URLSearchParams({
         client_id: state.config.spotifyClientId,
