@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f4f1" />
+    <meta name="description" content="Move playlists from Spotify to Apple Music with Songvista. Your accounts connect directly and playlist matching stays in your browser." />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>Songvista — Move your music</title>
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Songvista home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M7 24 16 9l7 13 5-7 7 12H7v-3Z" fill="currentColor"/><circle cx="12" cy="29" r="3" fill="#fff"/><circle cx="29" cy="9" r="3" fill="#fff"/></svg></span>
+        <span>songvista<span class="brand-dot">.</span></span>
+      </a>
+      <div class="route-crumbs" aria-label="Transfer steps"><span class="crumb-active"><i>01</i> SOURCE</span><b></b><span><i>02</i> MATCH</span><b></b><span><i>03</i> MOVE</span></div>
+      <div class="top-actions">
+        <span class="private-pill"><span></span> DEVICE ENCRYPTION</span>
+        <button id="history-open" class="history-button" type="button" aria-label="Open saved snapshots"><span class="history-icon">◷</span><span>Snapshots</span><span class="history-count" id="history-count">0</span></button>
+        <button id="install-button" class="install-button" type="button" hidden>Install</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero reveal">
+        <div class="hero-copy">
+          <div class="hero-kicker"><span class="kicker-pulse"></span> YOUR LIBRARY, IN MOTION</div>
+          <h1>Take your music<br />to its <span>next home.</span></h1>
+          <p>Move a Spotify playlist into Apple Music in a few deliberate steps. Review every match before a new playlist is created.</p>
+          <div class="hero-meta"><span class="meta-arrow">↘</span><span>SPOTIFY <b>→</b> APPLE MUSIC</span><span class="meta-divider"></span><span>NO AUDIO COPIED</span></div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="art-ring ring-a"></div><div class="art-ring ring-b"></div><div class="art-ring ring-c"></div>
+          <div class="art-disc"><div class="disc-lines"></div><div class="disc-hub"><span>SV</span></div></div>
+          <div class="art-orbit-label label-a">SOURCE <strong>01</strong></div>
+          <div class="art-orbit-label label-b">DESTINATION <strong>02</strong></div>
+          <div class="art-dot dot-a"></div><div class="art-dot dot-b"></div><div class="art-dot dot-c"></div>
+          <span class="floating-glyph glyph-a">↗</span><span class="floating-glyph glyph-b">♫</span>
+        </div>
+      </section>
+
+      <section class="connection-section reveal" aria-labelledby="connection-title">
+        <div class="section-heading">
+          <div><div class="micro-label">THE ROUTE <span>·</span> TWO ACCOUNTS</div><h2 id="connection-title">Connect your listening worlds.</h2></div>
+          <div class="connection-status" id="connection-status"><span class="status-dot"></span><span>Waiting for connections</span></div>
+        </div>
+
+        <div class="route-grid">
+          <article class="service-card" id="spotify-card">
+            <div class="service-card-top"><span class="step-number">01</span><span class="service-tag"><span class="spotify-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M6 9c4.2-1.1 8.8-.7 12.1 1.2M7 12c3.4-.8 7.2-.5 10.1 1M8 15c2.7-.6 5.6-.3 7.9.7" fill="none" stroke="#f4f4f1" stroke-width="1.5" stroke-linecap="round"/></svg></span> SOURCE</span></div>
+            <div class="service-main"><div class="service-icon spotify-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M6 9c4.2-1.1 8.8-.7 12.1 1.2M7 12c3.4-.8 7.2-.5 10.1 1M8 15c2.7-.6 5.6-.3 7.9.7" fill="none" stroke="#f4f4f1" stroke-width="1.5" stroke-linecap="round"/></svg></div><div><h3>Spotify</h3><p id="spotify-account">Connect to choose your playlist</p></div><span class="connected-check" id="spotify-check" aria-hidden="true">✓</span></div>
+            <button id="spotify-connect" class="service-connect" type="button"><span>Connect Spotify</span><i>↗</i></button>
+            <div id="playlist-picker-wrap" class="playlist-picker-wrap" hidden>
+              <form id="spotify-link-form" class="spotify-link-form">
+                <label for="spotify-playlist-url">PASTE A SPOTIFY PLAYLIST LINK</label>
+                <div class="spotify-link-controls"><input id="spotify-playlist-url" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="open.spotify.com/playlist/…" aria-label="Spotify playlist link" /><button id="load-playlist-link" class="spotify-link-submit" type="submit" disabled>Load <span>→</span></button></div>
+                <p class="spotify-link-help">Use a playlist you own or collaborate on.</p>
+                <div id="spotify-playlist-meta" class="playlist-meta" hidden></div>
+              </form>
+            </div>
+            <div class="card-shine" aria-hidden="true"></div>
+          </article>
+
+          <div class="route-bridge" aria-hidden="true"><div class="bridge-line"><span></span><span></span><span></span></div><div class="bridge-arrow">→</div><div class="bridge-caption">CROSSFADE</div></div>
+
+          <article class="service-card destination-card" id="apple-card">
+            <div class="service-card-top"><span class="step-number">02</span><span class="service-tag"><span class="apple-mark" aria-hidden="true">♪</span> DESTINATION</span></div>
+            <div class="service-main"><div class="service-icon apple-icon" aria-hidden="true"><span>♪</span></div><div><h3>Apple Music</h3><p id="apple-account">Authorize to create a playlist</p></div><span class="connected-check" id="apple-check" aria-hidden="true">✓</span></div>
+            <button id="apple-connect" class="service-connect" type="button"><span>Connect Apple Music</span><i>↗</i></button>
+            <div class="apple-storefront" id="apple-storefront" hidden><span class="storefront-orbit">◎</span><span>Storefront</span><strong id="storefront-label">—</strong></div>
+            <div class="card-shine" aria-hidden="true"></div>
+          </article>
+        </div>
+
+        <div class="credentials-note" id="credentials-note" hidden><span class="note-icon">ⓘ</span><p><strong>Service setup is incomplete.</strong> The app operator configures Spotify and Apple Music once on the server. End users only sign in here; provider passwords and developer keys are never entered into Songvista.</p><a href="/README.md" target="_blank" rel="noreferrer">Setup guide <span>↗</span></a></div>
+      </section>
+
+      <section class="transfer-section reveal" id="transfer-section" aria-labelledby="transfer-title">
+        <div class="section-heading transfer-heading">
+          <div><div class="micro-label">YOUR TRANSFER <span>·</span> REVIEW BEFORE MOVING</div><h2 id="transfer-title">The handoff.</h2></div>
+          <div class="transfer-tools"><span class="autosave-chip"><span></span> Auto snapshot</span><button id="reset-transfer" class="quiet-button" type="button" hidden>Start over <span>↗</span></button></div>
+        </div>
+
+        <div class="transfer-placeholder" id="transfer-placeholder">
+          <div class="placeholder-noise" aria-hidden="true"></div><span class="placeholder-index">S / A</span>
+          <div><h3>Your tracklist will land here.</h3><p>Sign in to both services, paste a Spotify playlist link, and review the closest Apple Music matches.</p></div>
+          <div class="placeholder-arrow" aria-hidden="true">↓</div>
+        </div>
+
+        <div class="transfer-workspace" id="transfer-workspace" hidden>
+          <div class="workspace-topline">
+            <div class="transfer-playlist-heading"><span class="playlist-avatar" aria-hidden="true">♫</span><div><div class="micro-label">SPOTIFY PLAYLIST <a id="source-playlist-link" href="#" target="_blank" rel="noreferrer" aria-label="Open Spotify playlist">↗</a></div><h3 id="transfer-playlist-name">—</h3></div></div>
+            <div class="workspace-numbers"><div><strong id="source-track-count">0</strong><span>TRACKS</span></div><i></i><div><strong id="matched-track-count">0</strong><span>FOUND</span></div><i></i><div><strong id="unmatched-track-count">0</strong><span>NEEDS REVIEW</span></div></div>
+          </div>
+          <div class="match-toolbar"><div><div class="micro-label">MATCHING <span>·</span> APPLE MUSIC CATALOG</div><p id="match-status">Load the selected Spotify playlist to start.</p></div><button id="match-button" class="match-button" type="button" disabled><span class="button-spinner" aria-hidden="true"></span><span id="match-button-label">Find Apple matches</span><i>↗</i></button></div>
+          <div id="match-progress-wrap" class="match-progress-wrap" hidden><div class="progress-top"><span id="progress-label">Searching Apple Music</span><span id="progress-count">0 / 0</span></div><div class="progress-track"><span id="progress-fill"></span></div></div>
+          <div id="tracks-empty" class="tracks-empty"><span class="empty-wave">∿</span><p>Your track-by-track review will appear here.</p></div>
+          <div id="tracks-wrap" class="tracks-wrap" hidden>
+            <div class="tracks-header"><span>SPOTIFY TRACK</span><span class="match-chevron">↘</span><span>APPLE MUSIC MATCH</span><span>STATUS</span></div>
+            <ol id="tracks-list" class="tracks-list"></ol>
+          </div>
+          <div class="create-playlist-row" id="create-playlist-row" hidden>
+            <label class="public-toggle"><input id="public-playlist" type="checkbox" /><span class="toggle-ui"></span><span><strong>Make playlist public</strong><small>Off by default</small></span></label>
+            <div class="create-right"><label class="playlist-name-label" for="destination-name">APPLE MUSIC PLAYLIST NAME</label><input id="destination-name" type="text" maxlength="100" value="" /><button id="create-playlist" class="create-button" type="button" disabled><span class="button-spinner" aria-hidden="true"></span><span id="create-button-label">Create in Apple Music</span><i>↗</i></button></div>
+          </div>
+          <div class="success-panel" id="success-panel" hidden><span class="success-check">✓</span><div><div class="micro-label">TRANSFER COMPLETE</div><h3 id="success-title">Your playlist made it.</h3><p id="success-copy">—</p></div><a id="success-link" href="#" target="_blank" rel="noreferrer">Open in Apple Music <span>↗</span></a></div>
+        </div>
+      </section>
+
+      <section class="privacy-strip reveal"><span class="privacy-lock" aria-hidden="true">◈</span><p><strong>Private by design.</strong> Your Spotify session and recovery snapshots are encrypted on this device. Songvista’s server never receives account tokens or playlist contents; catalog queries go directly to Apple Music.</p><span class="privacy-line"></span><span class="privacy-tag">YOUR ACCOUNTS · YOUR CALL</span></section>
+      <footer class="footer"><span>SONGVISTA <b>·</b> A QUIETER WAY TO MOVE YOUR MUSIC</span><a href="/privacy.html">PRIVACY</a><span>BUILT FOR THE NEXT LISTEN <i>✳</i></span></footer>
+    </main>
+
+    <dialog id="history-dialog" class="history-dialog">
+      <div class="dialog-head"><div><div class="micro-label">LOCAL HISTORY</div><h2>Snapshots.</h2></div><button id="history-close" class="close-button" type="button" aria-label="Close snapshots">×</button></div>
+      <p class="dialog-copy">Recent checkpoints stay encrypted on this device. No cloud sync or Songvista account is involved.</p>
+      <div id="snapshot-list" class="snapshot-list"></div>
+      <div id="snapshot-empty" class="snapshot-empty"><span>◷</span><p>Snapshots appear as you build a transfer.</p></div>
+      <div class="dialog-foot"><span>UP TO 20 RECENT CHECKPOINTS</span><button id="clear-snapshots" type="button">Clear history</button></div>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="confirm-dialog">
+      <div class="confirm-mark">↗</div><div class="micro-label">FINAL STEP</div><h2 id="confirm-title">Create this playlist?</h2><p id="confirm-copy">This will add a new playlist in Apple Music. Your Spotify playlist will not be changed.</p><div class="confirm-actions"><button id="confirm-cancel" class="quiet-button" type="button">Cancel</button><button id="confirm-go" class="create-button" type="button">Create playlist <i>↗</i></button></div>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js"></script>
+    <script src="./app.js" defer></script>
+  </body>
+</html>

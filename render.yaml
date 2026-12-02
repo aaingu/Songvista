@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: songvista
+    runtime: node
+    plan: starter
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: APP_ORIGIN
+        sync: false
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
+      - key: SPOTIFY_REDIRECT_URI
+        sync: false
+      - key: APPLE_MUSIC_TEAM_ID
+        sync: false
+      - key: APPLE_MUSIC_KEY_ID
+        sync: false
+      - key: APPLE_MUSIC_PRIVATE_KEY_BASE64
+        sync: false
