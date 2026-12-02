@@ -1,4 +1,4 @@
-const CACHE_NAME = 'songvista-static-v10';
+const CACHE_NAME = 'songvista-static-v11';
 const APP_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './privacy.html'];
 const UPDATE_FIRST = new Set(['/', '/index.html', '/styles.css', '/app.js']);
 self.addEventListener('install', (event) => {
@@ -14,7 +14,10 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || requestUrl.origin !== self.location.origin || requestUrl.pathname.startsWith('/api/')) return;
   if (UPDATE_FIRST.has(requestUrl.pathname)) {
     event.respondWith(fetch(event.request).then((response) => {
-      if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(event.request, response.clone()));
+      if (response.ok) {
+        const copy = response.clone();
+        void caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+      }
       return response;
     }).catch(() => caches.match(event.request).then((cached) => cached || caches.match('./index.html'))));
     return;
