@@ -15,32 +15,32 @@
     <main>
       <div class="eyebrow">YOUR DATA, YOUR DEVICE</div>
       <h1>Privacy, plainly.</h1>
-      <p>Songvista is a self-hosted playlist transfer app. The app server does not store Spotify or Apple Music passwords, OAuth tokens, playlists, or track matches. Its only account-data function is signing the Apple Music developer token for your configured instance.</p>
+      <p>Songvista is a self-hosted playlist transfer app. It does not store provider passwords, OAuth tokens, playlists, or track matches on the app server. The Google OAuth client secret stays in the server environment.</p>
       <p class="updated">LAST UPDATED · DECEMBER 2, 2026</p>
       <div class="rule"></div>
 
       <section>
         <h2>What Songvista handles</h2>
-        <p>When you connect Spotify, Songvista uses Spotify’s PKCE sign-in flow and requests permission to read playlists. Your password is entered only on Spotify. The Spotify access and refresh tokens are encrypted with AES-GCM before being saved in this browser’s IndexedDB. When you connect Apple Music, MusicKit authorizes your account in the browser; the Music User Token is sent directly to Apple Music.</p>
-        <p>Songvista sends song titles and artist names from the selected Spotify playlist directly to Apple Music catalog search so it can suggest matching recordings. The browser receives those catalog results, lets you review them, and sends the selected Apple Music song IDs directly to Apple Music when you confirm playlist creation. Songvista does not copy or stream audio.</p>
+        <p>When you connect Spotify, Songvista uses PKCE and requests permission to read playlists. Your password is entered only on Spotify. Google sign-in uses OAuth authorization code flow with state and PKCE; your Google password is entered only on Google. Spotify and Google access and refresh tokens are encrypted with AES-GCM before being saved in this browser’s IndexedDB.</p>
+        <p>Songvista sends song titles and artist names from the selected Spotify playlist directly from the browser to YouTube Data API search. Results are YouTube videos and may be music videos, lyric videos, or alternate recordings. The browser lets you review the results and sends selected video IDs directly to YouTube when you confirm playlist creation. Songvista does not copy or stream audio.</p>
       </section>
 
       <section>
         <h2>Local snapshots</h2>
-        <p>Songvista keeps up to 20 transfer snapshots in this browser so you can restore a previous review. Snapshots contain playlist names, Spotify track metadata, and Apple Music match choices. They are AES-GCM encrypted before being saved to IndexedDB and are not uploaded to the app server. A non-exportable encryption key is kept in the same browser profile. This helps protect against casual inspection of stored records; a compromised browser profile or malicious script running on this site could still access data while the app is open.</p>
+        <p>Songvista keeps up to 20 transfer snapshots in this browser so you can restore a previous review. Snapshots contain playlist names, Spotify track metadata, and YouTube video match choices. They are AES-GCM encrypted before being saved to IndexedDB and are not uploaded to the app server. A non-exportable encryption key is kept in the same browser profile. This helps protect against casual inspection of stored records; a compromised browser profile or malicious script running on this site could still access data while the app is open.</p>
       </section>
 
       <section>
         <h2>What the server sees</h2>
-        <p>The Node server serves the app and signs a short-lived Apple Music developer token using the Apple Media Services key configured by the instance operator. The private key remains in the server environment. Spotify tokens, Apple Music user tokens, playlist contents, and catalog search queries are not sent to the Songvista server. Spotify’s temporary OAuth return code is removed from the address bar after the app exchanges it. The server does not log API request bodies. A hosting provider may produce its own operational logs under its own privacy policy.</p>
+        <p>The Node server serves the app and handles Google OAuth code exchange, token refresh, and logout revocation using the client secret configured by the instance operator. The Google secret remains in the server environment. The server receives the short-lived Google authorization code and refresh token during these exchanges but does not persist or log tokens. Spotify tokens, playlist contents, and YouTube search queries are not sent to the Songvista server. OAuth return codes are removed from the address bar after exchange. A hosting provider may produce its own operational logs under its own privacy policy.</p>
       </section>
 
       <section>
-        <h2>Spotify and Apple Music</h2>
-        <p>Spotify and Apple Music receive the authorization and API requests needed to perform the transfer. They process those requests under their own terms and privacy policies: <a href="https://www.spotify.com/legal/privacy-policy/" target="_blank" rel="noreferrer">Spotify Privacy Policy</a> and <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noreferrer">Apple Privacy Policy</a>. The service cards each have a one-tap log out. Spotify logout deletes the encrypted device session, snapshots, and local encryption key; Apple logout calls MusicKit’s unauthorize method and clears the in-memory Music User Token. You can also revoke Songvista’s authorization from the music service’s account settings.</p>
+        <h2>Spotify, Google, and YouTube</h2>
+        <p>Spotify and Google receive the authorization and API requests needed for the transfer. They process those requests under their own terms and privacy policies: <a href="https://www.spotify.com/legal/privacy-policy/" target="_blank" rel="noreferrer">Spotify Privacy Policy</a>, <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a>, and <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms</a>. Spotify logout deletes the encrypted device session and snapshots. YouTube Music logout deletes the encrypted Google token and asks Google to revoke Songvista’s access. You can also revoke access in your Google Account settings.</p>
       </section>
 
-      <div class="privacy-callout"><strong>Self-hosted instance:</strong> the person or organization deploying Songvista controls its server and Apple signing key. Contact that instance operator with privacy questions about their deployment.</div>
+      <div class="privacy-callout"><strong>Self-hosted instance:</strong> the person or organization deploying Songvista controls its server and Google OAuth client configuration. Contact that instance operator with privacy questions about their deployment.</div>
       <div class="rule"></div>
       <footer>SONGVISTA · NO ANALYTICS · NO TRACKING COOKIES · NO SONG AUDIO COPIED</footer>
     </main>

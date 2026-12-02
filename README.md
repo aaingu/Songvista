@@ -1,46 +1,48 @@
 # Songvista
 
-Songvista transfers a playlist from Spotify to Apple Music. Users sign in to both services, paste a Spotify playlist link, review Apple Music matches, and create a new destination playlist. It copies playlist metadata and song IDs, never audio.
+Songvista transfers playlists from Spotify to YouTube Music. Sign in with each provider, paste a Spotify playlist link, review YouTube video matches, then create a new playlist. Songvista copies metadata and video IDs; it never copies or streams audio.
 
-The interface is a responsive installable PWA. Spotify login uses PKCE, sessions and recovery snapshots are encrypted on the device, and the Node server keeps the Apple signing key private.
+The interface is a responsive installable PWA that can also run on your own computer. Spotify uses PKCE. Google OAuth codes are exchanged on the server, while access and refresh tokens and playlist snapshots are encrypted with AES-GCM in the browser’s IndexedDB.
 
 ## For people using Songvista
 
-1. Tap **Connect Spotify** and sign in on Spotify.
-2. Tap **Connect Apple Music** and authorize with Apple Music.
+1. Choose **Connect Spotify** and sign in on Spotify.
+2. Choose **Connect YouTube Music** and sign in on Google.
 3. Paste a link to a Spotify playlist you own or collaborate on.
-4. Review the suggested Apple Music matches, then confirm the new playlist.
+4. Review the suggested YouTube videos and create the playlist. New playlists are private unless you choose public.
 
-Provider passwords, client secrets, and Apple signing keys are never entered into Songvista by end users. The playlist URL is the only link the user pastes. Spotify’s OAuth return code is handled automatically and removed from the address bar.
+You enter provider credentials only on Spotify or Google. The app asks for a playlist link, not credentials. Each provider card has a **Log out** button; Google logout also asks Google to revoke Songvista’s access.
 
-Each service card has a one-tap **Log out** button. Spotify logout removes the encrypted Spotify session and local Spotify snapshots. Apple Music logout calls MusicKit’s `unauthorize` method and clears the in-memory Music User Token.
+YouTube Music playlists contain YouTube videos. Search results can be music videos, lyric videos, or other versions, so inspect the choices. The YouTube Data API default quota includes about 100 `search.list` calls per day per Google Cloud project, which usually allows roughly 100 tracks to be searched per day. Playlist insertion also uses quota. A project owner can request additional quota from Google.
 
 ## One-time setup for the app operator
 
-Each hosted or self-hosted Songvista instance needs its own registered provider app configuration. The operator sets it once in the server environment; end users do not enter it. Never put the Apple `.p8` key in browser code, a playlist URL, or a public repository.
+Each deployment needs its own provider configuration. Set it once in the server environment; end users do not enter it. Never put the Google OAuth client secret in browser code or a public repository.
 
 Requirements:
 
 - Node.js 20.6 or newer.
-- A Spotify Developer app. Current Spotify development mode requires Premium for the app owner and allows up to five approved users; the operator must add those users to the app. A larger public audience requires Spotify extended quota approval. See the [Spotify migration guide](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide).
-- An Apple Developer Program account with a MusicKit Media ID and Media Services private key.
-- Apple Music authorization for users creating library playlists.
+- A Spotify Developer app. Spotify development mode has user and account restrictions; review the [Spotify migration guide](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) and current dashboard requirements.
+- A Google Cloud project with the **YouTube Data API v3** enabled, OAuth consent screen configured, and an OAuth 2.0 **Web application** client.
+- For public deployments, configure the OAuth consent screen and request any verification or quota increases Google requires for your app and audience. Google OAuth apps left in Testing can have refresh tokens that expire after seven days.
 
-For a local single-operator setup:
+### Local setup
 
 1. Copy `.env.example` to `.env`.
-2. Create a Spotify app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and add this exact callback:
+2. In the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), create an app and add this redirect URI:
 
    `http://127.0.0.1:4173/auth/spotify/callback`
 
-   Set its Client ID as `SPOTIFY_CLIENT_ID`. PKCE is used; no Spotify client secret is required.
-3. In Apple Developer, create a Media ID with MusicKit enabled and a Media Services key. Put the Team ID and key ID in `.env`. Base64-encode the `.p8` key into `APPLE_MUSIC_PRIVATE_KEY_BASE64`:
+   Set `SPOTIFY_CLIENT_ID`. Spotify uses PKCE, so no Spotify client secret is needed.
+3. In [Google Cloud Console](https://console.cloud.google.com/), enable YouTube Data API v3. Create an OAuth client with application type **Web application** and add this Authorized redirect URI:
 
-   - macOS/Linux: `base64 < AuthKey_XXXXXXXXXX.p8 | tr -d '\n'`
-   - PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("AuthKey_XXXXXXXXXX.p8"))`
-4. Keep `APP_ORIGIN` and `SPOTIFY_REDIRECT_URI` set to the example values for local use.
+   `http://127.0.0.1:4173/auth/youtube/callback`
 
-The Spotify Client ID is a public OAuth identifier. The Apple `.p8` private key remains server-only. The server signs an origin-bound, one-hour Apple developer token.
+   Put the client ID and secret in `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` in `.env`. Add your Google account as a test user while the consent screen is in Testing.
+4. Keep `APP_ORIGIN`, `SPOTIFY_REDIRECT_URI`, and `YOUTUBE_REDIRECT_URI` set to the matching local URLs.
+5. Run `npm start` and open <http://127.0.0.1:4173>.
+
+The Spotify client ID is public. Google’s OAuth client secret stays on the server. The backend only exchanges Google authorization codes, refreshes tokens, and handles explicit logout revocation; it does not persist or log provider tokens.
 
 ## Run locally
 
@@ -52,28 +54,30 @@ Or run `npm start` and open <http://127.0.0.1:4173>. Node.js 20.6+ is required; 
 
 ## Deploy
 
-The project includes a Dockerfile and Render Blueprint. For a hosted instance, deploy on an HTTPS origin and set these server environment values once:
+The project includes a Dockerfile and Render Blueprint. Deploy on HTTPS and set these environment variables in the host’s secret settings:
 
 - `APP_ORIGIN`: the exact HTTPS origin, such as `https://songvista.example.com`.
-- `SPOTIFY_CLIENT_ID`: the app’s public Client ID.
+- `SPOTIFY_CLIENT_ID`: Spotify app’s public Client ID.
 - `SPOTIFY_REDIRECT_URI`: `https://songvista.example.com/auth/spotify/callback`.
-- `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID`, and `APPLE_MUSIC_PRIVATE_KEY_BASE64`.
+- `YOUTUBE_CLIENT_ID`: Google OAuth client ID.
+- `YOUTUBE_CLIENT_SECRET`: Google OAuth client secret; keep it server-side.
+- `YOUTUBE_REDIRECT_URI`: `https://songvista.example.com/auth/youtube/callback`.
 
-Add the deployed redirect URI to that Spotify app’s allowlist. Store the Apple key in the host’s secret environment store. `/api/health` reports readiness without returning secrets. HTTPS is required for mobile PWA installation and browser encryption.
+Add both deployed callback URLs to their provider app configurations. `/api/health` reports readiness without returning secrets. HTTPS is required for mobile PWA installation and browser encryption. Google must also allow the deployment domain and callback in the OAuth client and consent screen settings.
 
 ## Security and local data
 
-- Spotify account login uses OAuth PKCE. The authorization code and verifier are short-lived; the app clears them after sign-in.
-- The Spotify access and refresh tokens are encrypted with AES-GCM before being saved on the device. Songvista stores a non-exportable browser encryption key in IndexedDB. The server never receives Spotify tokens.
-- Playlist checkpoints are also AES-GCM encrypted on the device, with up to 20 recent snapshots. Spotify logout removes the encrypted session, snapshots, and local encryption key.
-- Browser encryption protects stored data from casual plaintext inspection. A compromised browser profile or malicious script running on the Songvista origin could still access data while the app is open. Use HTTPS for hosted instances and keep the deployment and dependencies under the operator’s control.
-- MusicKit handles Apple Music authorization in the browser. The Music User Token is sent directly to Apple Music, never to the Songvista server. The server keeps the Apple signing key private and signs the developer token.
-- Playlist/catalog API requests go directly from the browser to Spotify and Apple Music. Song titles and artists are sent to Apple Music catalog search to find matches.
-- Spotify item reads are limited to playlists the signed-in user owns or collaborates on. Episodes and local Spotify files are skipped. Matching results should be reviewed before transfer.
+- Spotify sign-in uses OAuth PKCE. Google sign-in uses an authorization code, `state`, and PKCE. Google passwords are entered only on Google’s own page.
+- The Google authorization code and refresh token pass briefly through the Songvista server for token exchange, refresh, and logout revocation. The server keeps the Google client secret in its environment and does not log or persist tokens.
+- Spotify and Google access/refresh tokens are encrypted with AES-GCM before they are saved to IndexedDB. A non-exportable browser key is held in the same browser profile. Spotify tokens go directly from the browser to Spotify; YouTube tokens go directly from the browser to YouTube Data API.
+- Up to 20 playlist snapshots are encrypted on the device and are not uploaded. Spotify logout deletes its encrypted session and local snapshots. YouTube Music logout deletes its encrypted token and requests Google revocation.
+- Browser encryption protects stored data from casual plaintext inspection. A compromised browser profile or malicious script running on the app origin could still access data while Songvista is open. Use HTTPS and keep the deployment under the operator’s control.
+- Song titles and artist names are sent directly from the browser to YouTube search. YouTube search results are videos and may not be the exact recording. Review matches before creating a playlist.
+- Spotify playlist reads are limited to playlists you own or collaborate on. Episodes and local files are skipped.
 - TuneMyMusic is not integrated; it was used only as a product-flow reference.
 
-See the in-app [privacy notice](privacy.html), [Spotify PKCE authorization](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow), [Spotify’s Developer Policy](https://developer.spotify.com/policy), [Get Playlist Items](https://developer.spotify.com/documentation/web-api/reference/get-playlists-items), and Apple’s [developer token](https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens), [MusicKit authorization](https://developer.apple.com/documentation/applemusicapi/user-authentication-for-musickit), and [playlist creation](https://developer.apple.com/documentation/applemusicapi/create-a-new-library-playlist) docs.
+See the in-app [privacy notice](privacy.html), [Spotify PKCE authorization](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow), [Google OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server), [YouTube search](https://developers.google.com/youtube/v3/docs/search/list), [YouTube playlist creation](https://developers.google.com/youtube/v3/docs/playlists/insert), [playlist item insertion](https://developers.google.com/youtube/v3/docs/playlistItems/insert), and [YouTube quota guide](https://developers.google.com/youtube/v3/determine_quota_cost).
 
 ## Download and install
 
-`dist/Songvista-2.1.zip` is the source package with setup guide, Docker/Render files, and desktop launchers. It is not a signed `.dmg`, `.exe`, `.apk`, or App Store `.ipa`. Install the PWA from an HTTPS deployment: Safari on iPhone/iPad uses **Share → Add to Home Screen**; Chrome on Android offers **Install app**; Chrome/Edge on desktop show an install icon when available. Mobile devices use the HTTPS deployment rather than running the local Node server.
+`dist/Songvista-2.2.zip` is the source package with setup guide, Docker/Render files, and desktop launchers. It is not a signed `.dmg`, `.exe`, `.apk`, or App Store `.ipa`. Install the PWA from an HTTPS deployment: Safari on iPhone/iPad uses **Share → Add to Home Screen**; Chrome on Android offers **Install app**; Chrome/Edge on desktop show an install icon when available. Mobile devices use the HTTPS deployment rather than running the local Node server.

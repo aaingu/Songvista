@@ -15,9 +15,9 @@ services:
         sync: false
       - key: SPOTIFY_REDIRECT_URI
         sync: false
-      - key: APPLE_MUSIC_TEAM_ID
+      - key: YOUTUBE_CLIENT_ID
         sync: false
-      - key: APPLE_MUSIC_KEY_ID
+      - key: YOUTUBE_CLIENT_SECRET
         sync: false
-      - key: APPLE_MUSIC_PRIVATE_KEY_BASE64
+      - key: YOUTUBE_REDIRECT_URI
         sync: false

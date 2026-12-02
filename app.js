@@ -9,10 +9,12 @@
   const VAULT_KEYS = 'keys';
   const VAULT_KEY_ID = 'device-aes-gcm-256';
   const SPOTIFY_SESSION_RECORD = 'spotify-session';
+  const YOUTUBE_SESSION_RECORD = 'youtube-session';
+  const YOUTUBE_OAUTH_PENDING_KEY = 'songvista.youtube-oauth-pending.v1';
   const SNAPSHOT_RECORD = 'transfer-history';
   const MAX_SNAPSHOTS = 20;
   const SPOTIFY_API = 'https://api.spotify.com/v1';
-  const APPLE_API = 'https://api.music.apple.com/v1';
+  const YOUTUBE_API = 'https://www.googleapis.com/youtube/v3';
   const $ = (selector, root = document) => root.querySelector(selector);
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
   const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -21,9 +23,7 @@
   let toastTimer;
   let deferredInstall;
   let confirmAction = null;
-  let musicKitInstance = null;
-  let musicKitConfigured = false;
-  let developerToken = '';
+
   let transferInProgress = false;
   let vaultKeyPromise = null;
   let snapshotWriteQueue = Promise.resolve();
@@ -34,9 +34,8 @@
     selectedPlaylist: null,
     sourceTracks: [],
     matches: [],
-    appleAuthorized: false,
-    appleUserToken: '',
-    storefront: '',
+    youtubeAuthorized: false,
+    youtubeToken: null,
     snapshots: [],
     snapshotTimer: 0,
   };
@@ -204,10 +203,10 @@
         spotifyUrl: state.selectedPlaylist.external_urls?.spotify || '', createdAt: new Date().toISOString(),
         reason, tracks: state.sourceTracks.map((track) => ({ ...track })), matches: state.matches.map((match) => ({
           spotifyTrack: { ...match.spotifyTrack }, candidates: match.candidates.map((candidate) => ({ ...candidate })),
-          chosenAppleId: match.chosenAppleId || '', score: match.score || 0, manuallySkipped: Boolean(match.manuallySkipped),
+          chosenYouTubeId: match.chosenYouTubeId || match.chosenAppleId || '', score: match.score || 0, manuallySkipped: Boolean(match.manuallySkipped),
         }))
       };
-      const signature = JSON.stringify({ playlistId: snapshot.playlistId, tracks: snapshot.tracks.map((track) => track.id), matches: snapshot.matches.map((match) => match.chosenAppleId) });
+      const signature = JSON.stringify({ playlistId: snapshot.playlistId, tracks: snapshot.tracks.map((track) => track.id), matches: snapshot.matches.map((match) => (match.chosenYouTubeId || match.chosenAppleId)) });
       if (state.snapshots[0]?.signature === signature) return;
       snapshot.signature = signature;
       state.snapshots.unshift(snapshot);
@@ -242,17 +241,6 @@
     }
   }
 
-  async function destroyVault() {
-    vaultKeyPromise = null;
-    if (!globalThis.indexedDB) return;
-    await new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(VAULT_DB);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error || new Error('Saved encrypted data could not be removed.'));
-      request.onblocked = () => reject(new Error('Close other Songvista tabs to remove the encrypted device data.'));
-    });
-  }
-
   function makeId() {
     return globalThis.crypto?.randomUUID?.() || `sv-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
   }
@@ -284,18 +272,19 @@
       const response = await fetch('/api/config', { cache: 'no-store' });
       state.config = await response.json();
     } catch {
-      state.config = { spotifyConfigured: false, appleConfigured: false, spotifyRedirectUri: '' };
+      state.config = { spotifyConfigured: false, youtubeConfigured: false, spotifyRedirectUri: '' };
     }
-    const missingSetup = !state.config.spotifyConfigured || !state.config.appleConfigured;
+    const missingSetup = !state.config.spotifyConfigured || !state.config.youtubeConfigured;
     $('#credentials-note').hidden = !missingSetup;
-    if (!state.config.spotifyConfigured && !state.config.appleConfigured) setConnectionMessage('Server setup required');
+    if (!state.config.spotifyConfigured && !state.config.youtubeConfigured) setConnectionMessage('Server setup required');
     else if (!state.config.spotifyConfigured) setConnectionMessage('Spotify setup required');
-    else if (!state.config.appleConfigured) setConnectionMessage('Apple setup required');
+    else if (!state.config.youtubeConfigured) setConnectionMessage('Google setup required');
     updateConnectButtons();
     await handleSpotifyCallback();
+    await handleYouTubeCallback();
     await restoreSpotifySession();
     state.snapshots = await readSnapshots();
-    await restoreAppleSession();
+    await restoreYouTubeSession();
     renderHistory();
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -315,7 +304,7 @@
 
   function updateConnectButtons() {
     const spotifyButton = $('#spotify-connect');
-    const appleButton = $('#apple-connect');
+    const youtubeButton = $('#youtube-connect');
     if (state.spotifyToken?.accessToken) {
       spotifyButton.innerHTML = '<span>Log out</span><i>×</i>';
       $('#spotify-card').classList.add('is-connected');
@@ -327,34 +316,32 @@
       $('#playlist-picker-wrap').hidden = true;
       $('#spotify-account').textContent = state.config?.spotifyConfigured ? 'Sign in, then paste a playlist link' : 'Provider login setup needed';
     }
-    if (state.appleAuthorized) {
-      appleButton.innerHTML = '<span>Log out</span><i>×</i>';
-      $('#apple-card').classList.add('is-connected');
-      $('#apple-account').textContent = 'Apple Music authorized';
-      $('#apple-storefront').hidden = false;
-      $('#storefront-label').textContent = state.storefront.toUpperCase() || '—';
+    if (state.youtubeAuthorized) {
+      youtubeButton.innerHTML = '<span>Log out</span><i>×</i>';
+      $('#youtube-card').classList.add('is-connected');
+      $('#youtube-account').textContent = 'YouTube Music authorized';
     } else {
-      appleButton.innerHTML = '<span>Connect Apple Music</span><i>↗</i>';
-      $('#apple-card').classList.remove('is-connected');
-      $('#apple-account').textContent = state.config?.appleConfigured ? 'Authorize to create a playlist' : 'Apple developer key needed';
-      $('#apple-storefront').hidden = true;
+      youtubeButton.innerHTML = '<span>Connect YouTube Music</span><i>↗</i>';
+      $('#youtube-card').classList.remove('is-connected');
+      $('#youtube-account').textContent = state.config?.youtubeConfigured ? 'Sign in with Google to create a playlist' : 'Google OAuth setup needed';
     }
-    const both = Boolean(state.spotifyToken?.accessToken && state.appleAuthorized);
+    const both = Boolean(state.spotifyToken?.accessToken && state.youtubeAuthorized);
     if (both) setConnectionMessage('Both accounts connected', true);
-    else if (!state.config?.spotifyConfigured && !state.config?.appleConfigured) setConnectionMessage('Server setup required');
+    else if (!state.config?.spotifyConfigured && !state.config?.youtubeConfigured) setConnectionMessage('Server setup required');
     else if (!state.config?.spotifyConfigured) setConnectionMessage('Spotify setup required');
-    else if (!state.config?.appleConfigured) setConnectionMessage('Apple Music setup required');
-    else if (state.spotifyToken?.accessToken) setConnectionMessage('Connect Apple Music');
-    else if (state.appleAuthorized) setConnectionMessage('Connect Spotify');
+    else if (!state.config?.youtubeConfigured) setConnectionMessage('YouTube Music setup required');
+    else if (state.spotifyToken?.accessToken) setConnectionMessage('Connect YouTube Music');
+    else if (state.youtubeAuthorized) setConnectionMessage('Connect Spotify');
     else setConnectionMessage('Waiting for connections');
     syncPlaylistLinkButton();
-    $('#match-button').disabled = !state.sourceTracks.length || !state.appleAuthorized || transferInProgress;
+    $('#match-button').disabled = !state.sourceTracks.length || !state.youtubeAuthorized || transferInProgress;
     if (state.matches.length) updateMatchSummary();
-    if (state.config && (!state.config.spotifyConfigured || !state.config.appleConfigured)) $('#credentials-note').hidden = false;
+    if (state.config && (!state.config.spotifyConfigured || !state.config.youtubeConfigured)) $('#credentials-note').hidden = false;
   }
 
   async function handleSpotifyCallback() {
     const url = new URL(location.href);
+    if (url.pathname !== '/auth/spotify/callback') return;
     const code = url.searchParams.get('code');
     const callbackError = url.searchParams.get('error');
     if (!code && !callbackError) return;
@@ -584,9 +571,9 @@
       $('#source-track-count').textContent = tracks.length.toLocaleString();
       $('#matched-track-count').textContent = '—';
       $('#unmatched-track-count').textContent = '—';
-      $('#match-status').textContent = `${tracks.length} Spotify tracks loaded. Find Apple Music matches to review each one.`;
+      $('#match-status').textContent = `${tracks.length} Spotify tracks loaded. Find YouTube Music matches to review each one.`;
       $('#destination-name').value = playlist.name;
-      $('#match-button-label').textContent = 'Find Apple matches';
+      $('#match-button-label').textContent = 'Find YouTube matches';
       $('#reset-transfer').hidden = false;
       saveSnapshot('Spotify playlist loaded');
       updateConnectButtons();
@@ -605,104 +592,145 @@
     catch { return ''; }
   }
 
-  function safeAppleUrl(value) {
-    try { const url = new URL(value); return url.protocol === 'https:' && (url.hostname === 'music.apple.com' || url.hostname.endsWith('.music.apple.com')) ? url.href : ''; }
+  function safeYouTubeUrl(value) {
+    try { const url = new URL(value); return url.protocol === 'https:' && ['youtube.com', 'www.youtube.com', 'music.youtube.com', 'youtu.be'].includes(url.hostname) ? url.href : ''; }
     catch { return ''; }
   }
 
-  async function restoreAppleSession() {
-    if (!state.config?.appleConfigured) return;
+  async function handleYouTubeCallback() {
+    const url = new URL(location.href);
+    if (url.pathname !== '/auth/youtube/callback') return;
+    const code = url.searchParams.get('code');
+    const callbackError = url.searchParams.get('error');
+    const returnedState = url.searchParams.get('state');
+    const stored = sessionStorage.getItem(YOUTUBE_OAUTH_PENDING_KEY);
+    sessionStorage.removeItem(YOUTUBE_OAUTH_PENDING_KEY);
+    url.search = '';
+    history.replaceState(null, '', `${url.pathname}${url.hash}`);
+    if (callbackError) { showToast('Google sign-in was cancelled.'); return; }
+    let pending;
+    try { pending = stored ? await decryptPayload(JSON.parse(stored)) : null; } catch { pending = null; }
+    if (!code || !pending?.oauthState || returnedState !== pending.oauthState || !pending.verifier) {
+      showToast('Google sign-in could not be verified. Please connect again.');
+      return;
+    }
     try {
-      const instance = await getMusicKitInstance();
-      if (instance.isAuthorized && instance.musicUserToken) {
-        state.appleAuthorized = true;
-        state.appleUserToken = instance.musicUserToken;
-        await loadStorefront();
-      }
-    } catch { /* Apple Music connects only when the user asks. */ }
+      const response = await fetch('/api/youtube/exchange', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, codeVerifier: pending.verifier }), cache: 'no-store',
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Google could not authorize this app.');
+      state.youtubeToken = youtubeTokenFromResponse(result);
+      state.youtubeAuthorized = true;
+      await saveYouTubeSession();
+      updateConnectButtons();
+      showToast('YouTube Music connected. New playlists are private by default.');
+    } catch (error) { showToast(error.message || 'Google sign-in failed.'); }
+  }
+
+  function youtubeTokenFromResponse(response, previous = null) {
+    return {
+      accessToken: response.access_token || previous?.accessToken || '',
+      refreshToken: response.refresh_token || previous?.refreshToken || '',
+      expiresAt: Date.now() + Number(response.expires_in || 3600) * 1000,
+      scopes: response.scope || previous?.scopes || '',
+    };
+  }
+
+  async function saveYouTubeSession() {
+    if (!state.youtubeToken) {
+      try { await deleteVaultRecord(VAULT_RECORDS, YOUTUBE_SESSION_RECORD); } catch { /* No session to clear. */ }
+      return true;
+    }
+    try {
+      await writeVaultRecord(VAULT_RECORDS, YOUTUBE_SESSION_RECORD, await encryptPayload(state.youtubeToken));
+      return true;
+    } catch {
+      showToast('YouTube Music is connected for this visit, but encrypted sign-in storage is unavailable.');
+      return false;
+    }
+  }
+
+  async function restoreYouTubeSession() {
+    try {
+      const encrypted = await readVaultRecord(VAULT_RECORDS, YOUTUBE_SESSION_RECORD);
+      if (encrypted) state.youtubeToken = await decryptPayload(encrypted);
+      if (state.youtubeToken?.refreshToken) {
+        state.youtubeAuthorized = true;
+        if (state.youtubeToken.expiresAt <= Date.now() + 60_000) await getYouTubeAccessToken();
+      } else state.youtubeToken = null;
+    } catch { state.youtubeToken = null; }
     updateConnectButtons();
   }
 
-  async function getMusicKitInstance() {
-    if (musicKitInstance) return musicKitInstance;
-    const tokenResponse = await fetch('/api/apple/developer-token', { cache: 'no-store' });
-    const tokenPayload = await tokenResponse.json();
-    if (!tokenResponse.ok) throw new Error(tokenPayload.error || 'Apple Music developer token is not configured.');
-    developerToken = tokenPayload.token;
-    await waitForMusicKit();
-    if (!musicKitConfigured) {
-      try { await window.MusicKit.configure({ developerToken, app: { name: 'Songvista', build: '2.1.0' } }); }
-      catch (error) { if (!window.MusicKit.getInstance()) throw error; }
-      musicKitConfigured = true;
-    }
-    musicKitInstance = window.MusicKit.getInstance();
-    if (!musicKitInstance) throw new Error('Apple Music authorization could not initialize.');
-    return musicKitInstance;
-  }
-
-  function waitForMusicKit() {
-    if (window.MusicKit) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      let attempts = 0;
-      const timer = setInterval(() => {
-        attempts += 1;
-        if (window.MusicKit) { clearInterval(timer); resolve(); }
-        else if (attempts >= 60) { clearInterval(timer); reject(new Error('Apple Music authorization library could not load.')); }
-      }, 100);
-    });
-  }
-
-  async function connectAppleMusic() {
-    if (!state.config?.appleConfigured) { showToast('Apple Music sign-in is not set up for this app yet. Contact its operator.'); return; }
-    const button = $('#apple-connect');
+  async function connectYouTubeMusic() {
+    if (!state.config?.youtubeConfigured) { showToast('YouTube Music sign-in is not set up for this app yet. Contact its operator.'); return; }
+    const button = $('#youtube-connect');
     button.classList.add('is-loading');
     try {
-      const instance = await getMusicKitInstance();
-      const userToken = await instance.authorize();
-      state.appleUserToken = instance.musicUserToken || userToken || '';
-      if (!state.appleUserToken) throw new Error('Apple Music did not return a Music User Token.');
-      state.appleAuthorized = true;
-      await loadStorefront();
-      updateConnectButtons();
-      showToast('Apple Music connected. Your playlist will be created privately by default.');
+      const { verifier, challenge } = await createPkcePair();
+      const oauthState = base64Url(crypto.getRandomValues(new Uint8Array(24)));
+      await saveYouTubeSession();
+      sessionStorage.setItem(YOUTUBE_OAUTH_PENDING_KEY, JSON.stringify(await encryptPayload({ oauthState, verifier })));
+      const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authorize.search = new URLSearchParams({
+        client_id: state.config.youtubeClientId, redirect_uri: state.config.youtubeRedirectUri,
+        response_type: 'code', scope: 'https://www.googleapis.com/auth/youtube',
+        access_type: 'offline', include_granted_scopes: 'true', prompt: 'consent',
+        code_challenge_method: 'S256', code_challenge: challenge, state: oauthState,
+      }).toString();
+      location.assign(authorize.href);
     } catch (error) {
-      showToast(error.message || 'Apple Music authorization failed.');
-    } finally { button.classList.remove('is-loading'); }
-  }
-
-  async function disconnectAppleMusic() {
-    try { await musicKitInstance?.unauthorize?.(); } catch { /* Continue clearing the local session. */ }
-    state.appleAuthorized = false;
-    state.appleUserToken = '';
-    state.storefront = '';
-    developerToken = '';
-    musicKitInstance = null;
-    updateConnectButtons();
-      showToast('Logged out of Apple Music.');
-  }
-
-  async function loadStorefront() {
-    const response = await appleFetch(`${APPLE_API}/me/storefront`, { user: true });
-    const payload = await response.json();
-    state.storefront = payload.data?.[0]?.id || musicKitInstance?.storefrontId || 'us';
-    $('#storefront-label').textContent = state.storefront.toUpperCase();
-  }
-
-  async function appleFetch(url, options = {}, retry = true) {
-    if (!developerToken) await getMusicKitInstance();
-    const { user, ...fetchOptions } = options;
-    const headers = { ...(fetchOptions.headers || {}), Authorization: `Bearer ${developerToken}` };
-    if (user) {
-      if (!state.appleUserToken) throw new Error('Authorize Apple Music before searching or creating a playlist.');
-      headers['Music-User-Token'] = state.appleUserToken;
+      button.classList.remove('is-loading');
+      showToast(error.message || 'YouTube Music authorization failed.');
     }
-    const response = await fetch(url, { ...fetchOptions, headers, cache: 'no-store' });
+  }
+
+  async function disconnectYouTubeMusic() {
+    const token = state.youtubeToken;
+    state.youtubeAuthorized = false;
+    state.youtubeToken = null;
+    sessionStorage.removeItem(YOUTUBE_OAUTH_PENDING_KEY);
+    try { await deleteVaultRecord(VAULT_RECORDS, YOUTUBE_SESSION_RECORD); } catch { /* Clear in-memory authorization regardless. */ }
+    updateConnectButtons();
+    if (token?.refreshToken) {
+      try {
+        await fetch('/api/youtube/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: token.refreshToken }), cache: 'no-store' });
+        showToast('Logged out of YouTube Music and revoked this app’s Google access.');
+      } catch { showToast('Logged out on this device. Google access can also be revoked in your Google Account settings.'); }
+    } else showToast('Logged out of YouTube Music on this device.');
+  }
+
+  async function getYouTubeAccessToken() {
+    if (!state.youtubeToken) throw new Error('Connect YouTube Music to continue.');
+    if (state.youtubeToken.expiresAt > Date.now() + 60_000) return state.youtubeToken.accessToken;
+    if (!state.youtubeToken.refreshToken) throw new Error('Your Google session expired. Connect YouTube Music again.');
+    const response = await fetch('/api/youtube/refresh', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: state.youtubeToken.refreshToken }), cache: 'no-store',
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Your Google session expired. Connect again.');
+    state.youtubeToken = youtubeTokenFromResponse(result, state.youtubeToken);
+    await saveYouTubeSession();
+    return state.youtubeToken.accessToken;
+  }
+
+  async function youtubeFetch(url, options = {}, retry = true) {
+    const token = await getYouTubeAccessToken();
+    const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` }, cache: 'no-store' });
     if (response.status === 429 && retry) {
       const seconds = Math.min(Number(response.headers.get('Retry-After') || 2), 10);
       await sleep(seconds * 1000);
-      return appleFetch(url, options, false);
+      return youtubeFetch(url, options, false);
     }
-    if (!response.ok) throw new Error(await responseMessage(response, 'Apple Music request failed.'));
+    if (response.status === 401 && retry && state.youtubeToken?.refreshToken) {
+      state.youtubeToken.expiresAt = 0;
+      await getYouTubeAccessToken();
+      return youtubeFetch(url, options, false);
+    }
+    if (!response.ok) throw new Error(await responseMessage(response, 'YouTube Music request failed.'));
     return response;
   }
 
@@ -710,6 +738,7 @@
     let payload = null;
     try { payload = await response.json(); } catch { /* empty response */ }
     const message = payload?.error?.message || payload?.error_description || payload?.errors?.[0]?.detail || payload?.errors?.[0]?.title;
+    if (fallback.startsWith('YouTube') && payload?.error?.errors?.some((item) => ['quotaExceeded', 'dailyLimitExceeded'].includes(item.reason))) return 'YouTube’s daily search quota has been reached for this app. Try again after the quota resets or use an app with more approved quota.';
     if (response.status === 403 && fallback.startsWith('Spotify')) return 'Spotify only allows track reads for playlists you own or collaborate on. Choose one of those playlists and try again.';
     if (response.status === 401) return 'This account session expired. Reconnect the music service and try again.';
     if (response.status === 429) return 'The music service is rate limiting requests. Wait a moment and try again.';
@@ -717,7 +746,7 @@
   }
 
   async function matchPlaylist() {
-    if (!state.sourceTracks.length || !state.appleAuthorized) return;
+    if (!state.sourceTracks.length || !state.youtubeAuthorized) return;
     transferInProgress = true;
     const button = $('#match-button');
     button.classList.add('is-loading');
@@ -730,12 +759,12 @@
     $('#progress-fill').style.width = '0%';
     const output = new Array(state.sourceTracks.length);
     let complete = 0;
-    $('#progress-label').textContent = 'Searching Apple Music catalog';
+    $('#progress-label').textContent = 'Searching YouTube Music catalog';
     $('#progress-count').textContent = `0 / ${state.sourceTracks.length}`;
-    $('#match-status').textContent = 'Comparing titles and artists in your storefront.';
+    $('#match-status').textContent = 'Searching YouTube Music for possible video matches. Review each result before moving it.';
     try {
       await mapConcurrent(state.sourceTracks, 3, async (track, index) => {
-        const candidates = await searchAppleSong(track);
+        const candidates = await searchYouTubeSong(track);
         output[index] = scoreCandidates(track, candidates);
         complete += 1;
         const percent = Math.round((complete / state.sourceTracks.length) * 100);
@@ -745,13 +774,13 @@
       });
       state.matches = output;
       renderMatches();
-      saveSnapshot('Apple Music matches reviewed');
-      showToast(`${state.matches.filter((match) => match.chosenAppleId).length} Apple Music matches ready to review`);
+      saveSnapshot('YouTube Music matches reviewed');
+      showToast(`${state.matches.filter((match) => match.chosenYouTubeId).length} YouTube Music matches ready to review`);
     } catch (error) {
-      $('#match-status').textContent = error.message || 'Apple Music matching stopped.';
+      $('#match-status').textContent = error.message || 'YouTube Music matching stopped.';
       $('#tracks-empty').hidden = false;
-      $('#tracks-empty').innerHTML = '<span class="empty-wave">∿</span><p>Matching stopped. Reconnect Apple Music and try again.</p>';
-      showToast(error.message || 'Apple Music matching failed.');
+      $('#tracks-empty').innerHTML = '<span class="empty-wave">∿</span><p>Matching stopped. Reconnect YouTube Music and try again.</p>';
+      showToast(error.message || 'YouTube Music matching failed.');
     } finally {
       transferInProgress = false;
       button.classList.remove('is-loading');
@@ -760,17 +789,16 @@
     }
   }
 
-  async function searchAppleSong(track) {
+  async function searchYouTubeSong(track) {
     const term = [track.title, track.artist].filter(Boolean).join(' ');
-    const url = new URL(`${APPLE_API}/catalog/${encodeURIComponent(state.storefront || 'us')}/search`);
-    url.search = new URLSearchParams({ term, types: 'songs', limit: '8' }).toString();
-    const response = await appleFetch(url.href);
+    const url = new URL(`${YOUTUBE_API}/search`);
+    url.search = new URLSearchParams({ part: 'snippet', type: 'video', videoCategoryId: '10', maxResults: '10', q: term }).toString();
+    const response = await youtubeFetch(url.href);
     const payload = await response.json();
-    return (payload.results?.songs?.data || []).map((song) => ({
-      id: song.id, title: song.attributes?.name || '', artist: song.attributes?.artistName || '',
-      album: song.attributes?.albumName || '', url: safeAppleUrl(song.attributes?.url),
-      durationMs: Number(song.attributes?.durationInMillis || 0),
-    })).filter((song) => song.id && song.title);
+    return (payload.items || []).map((video) => ({
+      id: video.id?.videoId, title: video.snippet?.title || '', artist: video.snippet?.channelTitle || '',
+      album: '', url: `https://music.youtube.com/watch?v=${encodeURIComponent(video.id?.videoId || '')}`,
+    })).filter((video) => video.id && video.title);
   }
 
   function normalizeForMatch(value) {
@@ -809,7 +837,7 @@
     const best = scored[0];
     return {
       spotifyTrack: { ...track }, candidates: scored,
-      chosenAppleId: best && best.score >= .68 ? best.id : '',
+      chosenYouTubeId: best && best.score >= .68 ? best.id : '',
       score: best?.score || 0,
       manuallySkipped: false,
     };
@@ -835,17 +863,17 @@
       const track = match.spotifyTrack;
       const spotifyHref = safeSpotifyUrl(track.spotifyUrl);
       const candidates = match.candidates;
-      const hasChosen = Boolean(match.chosenAppleId);
-      const chosen = candidates.find((candidate) => candidate.id === match.chosenAppleId);
+      const hasChosen = Boolean(match.chosenYouTubeId);
+      const chosen = candidates.find((candidate) => candidate.id === match.chosenYouTubeId);
       let statusText = 'NO MATCH', statusClass = '';
       if (hasChosen && match.score >= .86) { statusText = 'MATCHED'; statusClass = 'is-found'; }
       else if (hasChosen) { statusText = 'REVIEW'; statusClass = 'is-review'; }
       else if (match.manuallySkipped) { statusText = 'SKIPPED'; statusClass = 'is-skipped'; }
-      const options = `<option value="">${candidates.length ? 'Skip this track' : 'No catalog result'}</option>` + candidates.map((candidate) => `<option value="${escapeHtml(candidate.id)}" ${candidate.id === match.chosenAppleId ? 'selected' : ''}>${escapeHtml(candidate.title)} · ${escapeHtml(candidate.artist)}${candidate.album ? ` — ${escapeHtml(candidate.album)}` : ''}</option>`).join('');
+      const options = `<option value="">${candidates.length ? 'Skip this track' : 'No catalog result'}</option>` + candidates.map((candidate) => `<option value="${escapeHtml(candidate.id)}" ${candidate.id === match.chosenYouTubeId ? 'selected' : ''}>${escapeHtml(candidate.title)} · ${escapeHtml(candidate.artist)}${candidate.album ? ` — ${escapeHtml(candidate.album)}` : ''}</option>`).join('');
       return `<li class="track-row" data-track-index="${index}" style="animation-delay:${Math.min(index * 18, 220)}ms">
         <div class="track-source"><span class="source-mark" aria-hidden="true">♫</span><div><a href="${escapeHtml(spotifyHref || '#')}" target="_blank" rel="noreferrer" title="Open this track on Spotify"><strong>${escapeHtml(track.title)}</strong></a><small>${escapeHtml(track.artist || 'Artist not listed')}${track.album ? ` · ${escapeHtml(track.album)}` : ''}</small></div></div>
         <span class="row-arrow" aria-hidden="true">→</span>
-        <div class="apple-candidate"><span class="candidate-icon" aria-hidden="true">♪</span><div><select class="candidate-select" data-index="${index}" aria-label="Choose Apple Music match for ${escapeHtml(track.title)}">${options}</select><small class="candidate-subtitle">${chosen ? `${escapeHtml(chosen.artist)}${chosen.album ? ` · ${escapeHtml(chosen.album)}` : ''}` : 'Choose a result or skip'}</small></div></div>
+        <div class="youtube-candidate"><span class="candidate-icon" aria-hidden="true">♪</span><div><select class="candidate-select" data-index="${index}" aria-label="Choose YouTube Music match for ${escapeHtml(track.title)}">${options}</select><small class="candidate-subtitle">${chosen ? `${escapeHtml(chosen.artist)}${chosen.album ? ` · ${escapeHtml(chosen.album)}` : ''}` : 'Choose a result or skip'}</small></div></div>
         <span class="row-status ${statusClass}" data-status-index="${index}">${statusText}</span>
       </li>`;
     }).join('');
@@ -859,21 +887,21 @@
 
   function updateMatchSummary() {
     const total = state.matches.length;
-    const found = state.matches.filter((match) => match.chosenAppleId).length;
+    const found = state.matches.filter((match) => match.chosenYouTubeId).length;
     $('#matched-track-count').textContent = found.toLocaleString();
     $('#unmatched-track-count').textContent = (total - found).toLocaleString();
     const button = $('#create-playlist');
-    button.disabled = found === 0 || transferInProgress || !state.appleAuthorized;
-    const label = found ? `Create in Apple Music · ${found}` : 'Create in Apple Music';
+    button.disabled = found === 0 || transferInProgress || !state.youtubeAuthorized;
+    const label = found ? `Create in YouTube Music · ${found}` : 'Create in YouTube Music';
     $('#create-button-label').textContent = label;
   }
 
-  function updateOneMatch(index, appleId) {
+  function updateOneMatch(index, videoId) {
     const match = state.matches[index];
     if (!match) return;
-    match.chosenAppleId = appleId;
-    match.manuallySkipped = !appleId;
-    const chosen = match.candidates.find((candidate) => candidate.id === appleId);
+    match.chosenYouTubeId = videoId;
+    match.manuallySkipped = !videoId;
+    const chosen = match.candidates.find((candidate) => candidate.id === videoId);
     match.score = chosen?.score || match.score || 0;
     const row = $(`.track-row[data-track-index="${index}"]`);
     const subtitle = $('.candidate-subtitle', row);
@@ -888,22 +916,22 @@
   }
 
   function openCreateConfirm() {
-    const count = state.matches.filter((match) => match.chosenAppleId).length;
-    if (!count || !state.appleAuthorized) return;
+    const count = state.matches.filter((match) => match.chosenYouTubeId).length;
+    if (!count || !state.youtubeAuthorized) return;
     const skipped = state.matches.length - count;
     $('#confirm-title').textContent = `Create “${cleanText($('#destination-name').value) || state.selectedPlaylist?.name || 'Spotify playlist'}”?`;
-    $('#confirm-copy').textContent = `Songvista will create a new ${$('#public-playlist').checked ? 'public' : 'private'} Apple Music playlist with ${count} matched ${count === 1 ? 'track' : 'tracks'}${skipped ? ` and skip ${skipped} unmatched ${skipped === 1 ? 'track' : 'tracks'}` : ''}. Your Spotify playlist will not be changed.`;
-    confirmAction = createApplePlaylist;
+    $('#confirm-copy').textContent = `Songvista will create a new ${$('#public-playlist').checked ? 'public' : 'private'} YouTube Music playlist with ${count} matched ${count === 1 ? 'track' : 'tracks'}${skipped ? ` and skip ${skipped} unmatched ${skipped === 1 ? 'track' : 'tracks'}` : ''}. Your Spotify playlist will not be changed.`;
+    confirmAction = createYouTubePlaylist;
     $('#confirm-dialog').showModal();
   }
 
-  async function createApplePlaylist() {
-    if (!state.appleAuthorized || !state.appleUserToken || !developerToken) throw new Error('Reconnect Apple Music before creating the playlist.');
-    const selected = state.matches.filter((match) => match.chosenAppleId).map((match) => {
-      const candidate = match.candidates.find((item) => item.id === match.chosenAppleId);
-      return { id: match.chosenAppleId, title: candidate?.title || match.spotifyTrack.title };
+  async function createYouTubePlaylist() {
+    if (!state.youtubeAuthorized || !state.youtubeToken) throw new Error('Reconnect YouTube Music before creating the playlist.');
+    const selected = state.matches.filter((match) => match.chosenYouTubeId).map((match) => {
+      const candidate = match.candidates.find((item) => item.id === match.chosenYouTubeId);
+      return { id: match.chosenYouTubeId, title: candidate?.title || match.spotifyTrack.title };
     });
-    if (!selected.length) throw new Error('Choose at least one Apple Music match.');
+    if (!selected.length) throw new Error('Choose at least one YouTube Music match.');
     const name = cleanText($('#destination-name').value) || state.selectedPlaylist?.name || 'Spotify playlist';
     transferInProgress = true;
     const button = $('#create-playlist');
@@ -911,57 +939,62 @@
     button.disabled = true;
     $('#create-button-label').textContent = 'Creating playlist';
     $('#match-progress-wrap').hidden = false;
-    $('#progress-label').textContent = 'Creating Apple Music playlist';
+    $('#progress-label').textContent = 'Creating YouTube Music playlist';
     $('#progress-count').textContent = '0%';
     $('#progress-fill').style.width = '0%';
     let createdPlaylist = null;
     let added = 0;
     try {
-      const createResponse = await appleFetch(`${APPLE_API}/me/library/playlists`, {
-        method: 'POST', user: true,
+      const createUrl = new URL(`${YOUTUBE_API}/playlists`);
+      createUrl.search = new URLSearchParams({ part: 'snippet,status' });
+      const createResponse = await youtubeFetch(createUrl.href, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ attributes: { name, description: `Moved from Spotify with Songvista · ${new Date().toLocaleDateString()}`, isPublic: $('#public-playlist').checked } }),
+        body: JSON.stringify({
+          snippet: { title: name, description: `Moved from Spotify with Songvista · ${new Date().toLocaleDateString()}` },
+          status: { privacyStatus: $('#public-playlist').checked ? 'public' : 'private' },
+        }),
       });
       const created = await createResponse.json();
-      const playlist = created.data?.[0];
-      if (!playlist?.id) throw new Error('Apple Music created a playlist but returned no playlist ID.');
+      const playlist = created;
+      if (!playlist?.id) throw new Error('YouTube Music created a playlist but returned no playlist ID.');
       createdPlaylist = playlist;
-      const chunks = [];
-      for (let index = 0; index < selected.length; index += 100) chunks.push(selected.slice(index, index + 100));
-      for (const chunk of chunks) {
-        await appleFetch(`${APPLE_API}/me/library/playlists/${encodeURIComponent(playlist.id)}/tracks`, {
-          method: 'POST', user: true,
+      for (const track of selected) {
+        const itemUrl = new URL(`${YOUTUBE_API}/playlistItems`);
+        itemUrl.search = new URLSearchParams({ part: 'snippet' });
+        await youtubeFetch(itemUrl.href, {
+          method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: chunk.map((track) => ({ id: track.id, type: 'songs' })) }),
+          body: JSON.stringify({ snippet: { playlistId: playlist.id, resourceId: { kind: 'youtube#video', videoId: track.id } } }),
         });
-        added += chunk.length;
+        added += 1;
         const percent = Math.round((added / selected.length) * 100);
         $('#progress-label').textContent = 'Adding matched tracks';
         $('#progress-count').textContent = `${added} / ${selected.length}`;
         $('#progress-fill').style.width = `${percent}%`;
       }
-      const url = `https://music.apple.com/library/playlist/${encodeURIComponent(playlist.id)}`;
+      const url = `https://music.youtube.com/playlist?list=${encodeURIComponent(playlist.id)}`;
       $('#success-title').textContent = 'Your playlist made it.';
       $('#success-copy').textContent = `${added} tracks added to “${name}”.${selected.length < state.sourceTracks.length ? ` ${state.sourceTracks.length - selected.length} unmatched tracks were left behind.` : ''}`;
       $('#success-link').href = url;
       $('#success-panel').hidden = false;
       $('#create-playlist-row').hidden = true;
       $('#match-progress-wrap').hidden = true;
-      $('#match-status').textContent = `Created in Apple Music · ${added} tracks added.`;
+      $('#match-status').textContent = `Created in YouTube Music · ${added} tracks added.`;
       saveSnapshot('Transfer completed');
       $('#success-panel').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      showToast('Playlist created in Apple Music.');
+      showToast('Playlist created in YouTube Music.');
     } catch (error) {
       $('#match-status').textContent = error.message || 'Playlist creation failed.';
       if (createdPlaylist) {
-        const partialUrl = `https://music.apple.com/library/playlist/${encodeURIComponent(createdPlaylist.id)}`;
+        const partialUrl = `https://music.youtube.com/playlist?list=${encodeURIComponent(createdPlaylist.id)}`;
         $('#success-title').textContent = added ? 'Your playlist was partly moved.' : 'The playlist was created.';
-        $('#success-copy').textContent = added ? `${added} of ${selected.length} matched tracks were added before Apple Music stopped the transfer.` : 'Apple Music created the playlist, but could not add the matched tracks.';
+        $('#success-copy').textContent = added ? `${added} of ${selected.length} matched tracks were added before YouTube Music stopped the transfer.` : 'YouTube Music created the playlist, but could not add the matched tracks.';
         $('#success-link').href = partialUrl;
         $('#success-panel').hidden = false;
         $('#create-playlist-row').hidden = true;
       }
-      showToast(error.message || 'Could not create the Apple Music playlist.');
+      showToast(error.message || 'Could not create the YouTube Music playlist.');
     } finally {
       transferInProgress = false;
       button.classList.remove('is-loading');
@@ -988,7 +1021,11 @@
     if (!snapshot) return;
     state.selectedPlaylist = { id: snapshot.playlistId, name: snapshot.name, external_urls: { spotify: snapshot.spotifyUrl } };
     state.sourceTracks = snapshot.tracks.map((track) => ({ ...track }));
-    state.matches = snapshot.matches.map((match) => ({ ...match, spotifyTrack: { ...match.spotifyTrack }, candidates: match.candidates.map((candidate) => ({ ...candidate })) }));
+    state.matches = snapshot.matches.map((match) => {
+      const candidates = (match.candidates || []).filter((candidate) => safeYouTubeUrl(candidate.url));
+      const chosenYouTubeId = candidates.some((candidate) => candidate.id === (match.chosenYouTubeId || match.chosenAppleId)) ? (match.chosenYouTubeId || match.chosenAppleId) : '';
+      return { ...match, spotifyTrack: { ...match.spotifyTrack }, candidates, chosenYouTubeId };
+    });
     $('#spotify-playlist-url').value = snapshot.spotifyUrl || '';
     $('#spotify-playlist-meta').textContent = snapshot.name || 'Restored snapshot';
     $('#spotify-playlist-meta').hidden = false;
@@ -1000,12 +1037,13 @@
     $('#source-track-count').textContent = snapshot.tracks.length.toLocaleString();
     $('#reset-transfer').hidden = false;
     $('#success-panel').hidden = true;
-    if (state.matches.length) renderMatches();
+    if (state.matches.length && state.matches.some((match) => match.candidates.length)) renderMatches();
     else {
+      state.matches = [];
       $('#tracks-empty').hidden = false;
       $('#tracks-wrap').hidden = true;
-      $('#tracks-empty').innerHTML = '<span class="empty-wave">∿</span><p>Checkpoint restored. Find Apple Music matches to continue.</p>';
-      $('#match-status').textContent = 'Checkpoint restored. Find Apple Music matches to continue.';
+      $('#tracks-empty').innerHTML = '<span class="empty-wave">∿</span><p>Checkpoint restored. Find YouTube Music matches to continue.</p>';
+      $('#match-status').textContent = 'Checkpoint restored. Find YouTube Music matches to continue.';
     }
     $('#history-dialog').close();
     updateConnectButtons();
@@ -1035,7 +1073,7 @@
 
   function bindUi() {
     $('#spotify-connect').addEventListener('click', () => state.spotifyToken?.accessToken ? disconnectSpotify() : connectSpotify());
-    $('#apple-connect').addEventListener('click', () => state.appleAuthorized ? disconnectAppleMusic() : connectAppleMusic());
+    $('#youtube-connect').addEventListener('click', () => state.youtubeAuthorized ? disconnectYouTubeMusic() : connectYouTubeMusic());
     $('#spotify-link-form').addEventListener('submit', loadSpotifyPlaylistFromLink);
     $('#spotify-playlist-url').addEventListener('input', syncPlaylistLinkButton);
     $('#match-button').addEventListener('click', matchPlaylist);
@@ -1063,7 +1101,7 @@
     $('#public-playlist').addEventListener('change', updateMatchSummary);
     $('#destination-name').addEventListener('input', () => {
       const button = $('#create-playlist');
-      button.title = cleanText($('#destination-name').value) || 'Apple Music playlist name';
+      button.title = cleanText($('#destination-name').value) || 'YouTube Music playlist name';
     });
     window.addEventListener('beforeinstallprompt', (event) => {
       event.preventDefault(); deferredInstall = event; $('#install-button').hidden = false;
@@ -1090,7 +1128,10 @@
     localStorage.removeItem('songvista.library.v1');
     await snapshotWriteQueue.catch(() => {});
     let vaultCleared = true;
-    try { await destroyVault(); }
+    try {
+      await deleteVaultRecord(VAULT_RECORDS, SPOTIFY_SESSION_RECORD);
+      await deleteVaultRecord(VAULT_RECORDS, SNAPSHOT_RECORD);
+    }
     catch { vaultCleared = false; }
     state.selectedPlaylist = null;
     state.sourceTracks = [];
@@ -1102,7 +1143,7 @@
     $('#reset-transfer').hidden = true;
     renderHistory();
     updateConnectButtons();
-    showToast(vaultCleared ? 'Logged out of Spotify. The saved session and local snapshots were cleared.' : 'Signed out here, but encrypted data remains open in another tab. Close other Songvista tabs and log out again.');
+    showToast(vaultCleared ? 'Logged out of Spotify. Its saved session and local snapshots were cleared.' : 'Signed out here, but some encrypted Spotify data could not be cleared. Close other Songvista tabs and log out again.');
   }
 
   bootstrap().catch((error) => {

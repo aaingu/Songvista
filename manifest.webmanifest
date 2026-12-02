@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Songvista — Spotify to Apple Music",
+  "name": "Songvista — Spotify to YouTube Music",
   "short_name": "Songvista",
-  "description": "Transfer Spotify playlists to Apple Music with local recovery snapshots.",
+  "description": "Transfer Spotify playlists to YouTube Music with local recovery snapshots.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
