@@ -44,6 +44,7 @@
     matches: [],
     youtubeAuthorized: false,
     youtubeToken: null,
+    spotifyLoginMessage: '',
     snapshots: [],
     snapshotTimer: 0,
   };
@@ -335,6 +336,7 @@
     }
     const both = Boolean(state.spotifyToken?.accessToken && state.youtubeAuthorized);
     if (both) setConnectionMessage('Both accounts connected', true);
+    else if (!state.spotifyToken?.accessToken && state.spotifyLoginMessage) setConnectionMessage(state.spotifyLoginMessage);
     else if (!state.config?.spotifyConfigured && !state.config?.youtubeConfigured) setConnectionMessage('Server setup required');
     else if (!state.config?.spotifyConfigured) setConnectionMessage('Spotify setup required');
     else if (!state.config?.youtubeConfigured) setConnectionMessage('YouTube Music setup required');
@@ -357,7 +359,7 @@
     sessionStorage.removeItem(OAUTH_PENDING_KEY);
     sessionStorage.removeItem('songvista.spotify-oauth-state');
     sessionStorage.removeItem('songvista.spotify-pkce-verifier');
-    if (callbackError) { setConnectionMessage('Spotify sign-in was cancelled'); showToast(`Spotify sign-in was cancelled (${callbackError}).`, 15_000); return; }
+    if (callbackError) { state.spotifyLoginMessage = `Spotify sign-in cancelled (${callbackError})`; updateConnectButtons(); showToast(state.spotifyLoginMessage, 15_000); return; }
     let expectedState = legacyState;
     let verifier = legacyVerifier;
     if (pendingEncrypted) {
@@ -368,8 +370,9 @@
       } catch { /* Fail closed below if the encrypted login state cannot be read. */ }
     }
     if (!code || !stateParam || stateParam !== expectedState || !verifier) {
-      setConnectionMessage('Spotify sign-in could not be verified');
-      showToast('Spotify sign-in could not be verified. Please allow site storage and try again in the same browser tab.', 15_000);
+      state.spotifyLoginMessage = 'Spotify sign-in could not be verified. Retry in the same Safari tab.';
+      updateConnectButtons();
+      showToast(state.spotifyLoginMessage, 15_000);
       return;
     }
     try {
@@ -382,8 +385,9 @@
       await loadSpotifyIdentityAndPlaylists();
       showToast('Spotify connected. Paste a playlist link to continue.');
     } catch (error) {
-      setConnectionMessage('Spotify sign-in failed');
-      showToast(error.message || 'Spotify sign-in failed. Try again and note this message.', 15_000);
+      state.spotifyLoginMessage = `Spotify sign-in failed: ${error.message || 'unknown error'}`;
+      updateConnectButtons();
+      showToast(state.spotifyLoginMessage, 15_000);
     }
   }
 
@@ -427,6 +431,7 @@
 
   async function connectSpotify() {
     if (!state.config?.spotifyConfigured) { showToast('Spotify sign-in is not set up for this app yet. Contact its operator.'); return; }
+    state.spotifyLoginMessage = '';
     const button = $('#spotify-connect');
     button.classList.add('is-loading');
     try {
